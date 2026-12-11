@@ -1,5 +1,5 @@
 // 讓 App 可以安裝到主畫面；有網路時一律抓最新版，沒網路時用快取開啟畫面
-const CACHE = 'rt-typeless-v1';
+const CACHE = 'rt-typeless-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)));

@@ -365,12 +365,17 @@ async function keepAwake(on){
     } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
   } catch {}
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) keepAwake(true); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && running) keepAwake(true);
+  if (document.visibilityState === 'hidden' && !running && mode !== 'tl') releaseMic();
+});
 
 // ---------- microphone hold (computer only; avoids sound-software popups) ----------
 let micStream = null;
+// iPhone：整段使用期間只開一次麥克風並保持開啟，Safari 就不會每句都再問一次「存取麥克風」
 async function holdMic(){
-  if (isMobile || micStream) return;     // 手機不佔用麥克風，避免影響朗讀音量
+  if (micStream && micStream.getTracks().some(t => t.readyState === 'live')) return;
+  if (isMobile && !isIOS) return;        // 安卓會記住權限，不需要保持
   try { micStream = await navigator.mediaDevices.getUserMedia({ audio:true }); } catch {}
 }
 function releaseMic(){ if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } }
@@ -383,7 +388,7 @@ function startRec(){
   const mi = modeInfo(mode);
   const r = new SR();
   r.lang = mi.rec;
-  r.continuous = !isMobile;          // 手機用短句模式較穩定，結束後自動接續
+  r.continuous = !isMobile || isIOS;  // iPhone 用連續模式，減少重新開始（每次重新開始都可能再問權限）
   r.interimResults = true;
   r.maxAlternatives = 1;
   r.onstart = () => { if (myGen === gen) statusListening(); };
@@ -451,7 +456,7 @@ function statusTl(){ status('Typeless：用 Typeless 說中文，改好按「送
 function stopAll(){
   if (mode === 'tl') mode = null;
   running = false; paused = false;
-  killRec(); clearLive(); releaseMic(); ttsStop(); keepAwake(false);
+  killRec(); clearLive(); if (!isIOS) releaseMic(); ttsStop(); keepAwake(false);
   updateButtons();
   status('已停止。', '');
 }
