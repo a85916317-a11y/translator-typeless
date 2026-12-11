@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#11151c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="翻譯Typeless">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>即時翻譯 Typeless</title>
+<style>
+  :root{
+    --bg:#11151c; --panel:#1a2029; --line:#2a3340; --text:#e8edf3; --muted:#8b97a8;
+    --in:#4fa3ff; --out:#ff9b4f; --ok:#3ddc84; --err:#ff5c5c; --yellow:#ffe600;
+    --tsize:24px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+    font-family:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+  body{display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+    padding-top:env(safe-area-inset-top)}
+  button{font-family:inherit}
+
+  /* ---------- top bar ---------- */
+  header{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{font-size:16px;margin:0;white-space:nowrap}
+  .langs{display:flex;gap:6px;flex:1;justify-content:center}
+  .lang{border:1.5px solid var(--line);background:var(--bg);color:var(--muted);border-radius:999px;
+    padding:6px 12px;font-size:15px;font-weight:700;cursor:pointer}
+  .lang.active{background:var(--in);border-color:var(--in);color:#fff}
+  .icon-btn{border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:10px;
+    width:40px;height:38px;font-size:19px;cursor:pointer;flex:none}
+  .icon-btn.active{border-color:var(--in)}
+
+  /* ---------- settings drawer ---------- */
+  #settings{display:none;flex-direction:column;gap:12px;padding:12px 14px;background:var(--panel);
+    border-bottom:1px solid var(--line);font-size:15px;max-height:60vh;overflow-y:auto}
+  #settings.open{display:flex}
+  .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .row > label{color:var(--muted);white-space:nowrap;display:flex;align-items:center;gap:8px}
+  .row input[type=range]{flex:1;min-width:120px;accent-color:var(--in)}
+  .row input[type=checkbox]{width:20px;height:20px;accent-color:var(--in)}
+  select{flex:1;min-width:0;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:15px}
+  .btn{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 14px;cursor:pointer;font-size:15px}
+  .val{min-width:3.4em;color:var(--text)}
+
+  /* ---------- status ---------- */
+  #status{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:20px;padding:10px 14px;
+    border-bottom:1px solid var(--line);min-height:56px;line-height:1.3}
+  #statusText.listen{color:var(--yellow);font-weight:700;text-shadow:0 0 10px rgba(255,230,0,.35)}
+  #dot{width:18px;height:18px;border-radius:50%;background:#555;flex:none}
+  #dot.on{background:var(--ok);box-shadow:0 0 14px var(--ok);animation:pulse 1.4s infinite}
+  #dot.err{background:var(--err)}
+  @keyframes pulse{50%{opacity:.4}}
+  #warn{display:none;background:#3a2a10;color:#ffe2b0;padding:9px 14px;font-size:14px;line-height:1.5}
+
+  /* ---------- log ---------- */
+  #log{flex:1;overflow-y:auto;padding:12px 12px 6px;-webkit-overflow-scrolling:touch}
+  .entry{padding:9px 12px;margin-bottom:9px;border-left:4px solid var(--line);background:var(--panel);border-radius:0 10px 10px 0}
+  .entry.in{border-left-color:var(--in)} .entry.out{border-left-color:var(--out)}
+  .src{color:var(--muted);font-size:calc(var(--tsize) * .62);line-height:1.4;word-break:break-word}
+  .src .tag{font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-right:6px;vertical-align:2px}
+  .src .time{font-size:11px;margin-left:6px;opacity:.6}
+  .dst{font-size:var(--tsize);line-height:1.45;margin-top:3px;font-weight:500;word-break:break-word}
+  .dst.pending{color:var(--muted);font-style:italic}
+  body.only-dst .entry .src{display:none}
+  #empty{color:var(--muted);text-align:center;margin-top:6vh;line-height:2;font-size:15px;padding:0 10px}
+  #empty b{color:var(--text)}
+  #live{min-height:70px;max-height:22vh;overflow-y:auto;padding:8px 14px;background:#0c0f14;border-top:1px solid var(--line)}
+  #live .src{font-style:italic}
+  #live .dst{color:#c9d4e2}
+
+  /* ---------- bottom buttons ---------- */
+  footer{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));
+    background:var(--panel);border-top:1px solid var(--line)}
+  .big{font-size:19px;font-weight:700;padding:14px 8px;border-radius:14px;cursor:pointer;line-height:1.3;
+    border:2px solid var(--line);background:var(--bg);color:var(--text);min-height:86px}
+  .big small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:4px}
+  #btnIn{border:4px solid #ff3b3b}
+  #btnIn.active{background:var(--in);color:#fff}
+  #btnOut.active{background:var(--out);border-color:var(--out);color:#fff}
+  .big.active small{color:#fff;opacity:.9}
+  #btnPause{min-height:0;padding:10px;font-size:17px}
+  #btnTl{min-height:0;padding:10px;font-size:17px;border-color:#8f5cf0}
+  #btnTl.active{background:#8f5cf0;color:#fff}
+  .entry.tl{border-left-color:#b07cff}
+  #tlBox{display:none;flex-direction:column;gap:8px;padding:10px;background:#1d1730;border-top:1px solid #4a3a78}
+  #tlInput{width:100%;min-height:76px;max-height:30vh;resize:none;font-size:18px;line-height:1.5;padding:10px 12px;
+    border-radius:12px;border:2px solid #8f5cf0;background:#0c0f14;color:var(--text);font-family:inherit}
+  .tl-row{display:flex;gap:8px;align-items:center}
+  .tl-row span{flex:1;color:var(--muted);font-size:13px;line-height:1.4}
+  #tlSend{background:#8f5cf0;border:none;color:#fff;font-weight:700;font-size:17px;padding:12px 22px;border-radius:12px;cursor:pointer}
+  #tlClear{background:var(--bg);border:1px solid var(--line);color:var(--muted);font-size:15px;padding:12px 14px;border-radius:12px;cursor:pointer}
+  #btnPause.active{background:#f5c84c;border-color:#f5c84c;color:#1a1a1a}
+  #btnPause:disabled{opacity:.35}
+</style>
+</head>
+<body>
+<header>
+  <h1>🌐 翻譯<small style="color:#b07cff;font-size:12px"> Typeless</small></h1>
+  <div class="langs" id="langs">
+    <button class="lang" data-lang="en">英文</button>
+    <button class="lang" data-lang="ja">日文</button>
+    <button class="lang" data-lang="ko">韓文</button>
+  </div>
+  <button class="icon-btn" id="gear" aria-label="設定">⚙</button>
+</header>
+
+<div id="settings">
+  <div class="row"><label>🔊 語音</label><select id="voice"></select><button class="btn" id="testVoice">▶ 試聽</button></div>
+  <div class="row"><label>語速</label><input type="range" id="rate" min="0.5" max="1.6" step="0.05" value="1"><span class="val" id="rateVal">1.00×</span></div>
+  <div class="row"><label>字體</label><input type="range" id="size" min="16" max="48" value="24"><span class="val" id="sizeVal">24</span></div>
+  <div class="row">
+    <label><input type="checkbox" id="tts" checked> 朗讀翻譯</label>
+    <label><input type="checkbox" id="onlyDst"> 只顯示翻譯</label>
+  </div>
+  <div class="row"><label>翻譯引擎</label>
+    <select id="engine">
+      <option value="auto">自動（建議）</option>
+      <option value="google">Google 翻譯</option>
+      <option value="mymemory">MyMemory</option>
+      <option value="chrome">Chrome 內建（離線）</option>
+    </select>
+  </div>
+  <div class="row"><button class="btn" id="exportBtn">💾 匯出紀錄</button><button class="btn" id="clearBtn">🗑 清除紀錄</button></div>
+</div>
+
+<div id="warn"></div>
+<div id="status"><span id="dot"></span><span id="statusText">尚未開始，請按下方按鈕。</span></div>
+<main id="log"><div id="empty"></div></main>
+<div id="live"><div class="src" id="liveSrc"></div><div class="dst" id="liveDst"></div></div>
+<div id="tlBox">
+  <textarea id="tlInput" enterkeyhint="send" placeholder="點這裡，切換到 Typeless 鍵盤說中文。整理好的文字會出現在這裡，可以先修改，確認後按「送出」才會翻譯並朗讀。"></textarea>
+  <div class="tl-row">
+    <span>修正好文字後，按「送出」（或鍵盤 Enter）</span>
+    <button id="tlClear">清空</button>
+    <button id="tlSend">送出 ➤</button>
+  </div>
+</div>
+<footer>
+  <button class="big" id="btnIn"></button>
+  <button class="big" id="btnOut"></button>
+  <button class="big" id="btnTl"></button>
+  <button class="big" id="btnPause" disabled>⏸ 暫停</button>
+</footer>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const UA = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+const isMobile = isIOS || /Android/i.test(UA);
+
+// ---------- languages ----------
+const LANGS = {
+  en: { name:'英文', short:'EN', rec:'en-US', tr:'en', tts:/^en/i,
+        listen:'Listening to English…', prompt:"Please speak, I'm listening…",
+        test:'Hello! This is how I will sound when I translate for you.',
+        specials:[['ph-male','菲律賓腔 男聲（James）'],['ph-female','菲律賓腔 女聲（Rosa）'],['female','女聲（自動挑選）'],['male','男聲（自動挑選）']],
+        defVoice:'ph-male', msPerChar:90, chunk:160 },
+  ja: { name:'日文', short:'日', rec:'ja-JP', tr:'ja', tts:/^ja/i,
+        listen:'日本語を聞いています…', prompt:'どうぞお話しください。聞いています…',
+        test:'こんにちは。翻訳するときは、このような声で話します。',
+        specials:[['female','女聲（自動挑選）'],['male','男聲（自動挑選）']],
+        defVoice:'female', msPerChar:220, chunk:70 },
+  ko: { name:'韓文', short:'韓', rec:'ko-KR', tr:'ko', tts:/^ko/i,
+        listen:'한국어를 듣고 있어요…', prompt:'말씀하세요. 듣고 있어요…',
+        test:'안녕하세요. 번역할 때 이런 목소리로 말할게요.',
+        specials:[['female','女聲（自動挑選）'],['male','男聲（自動挑選）']],
+        defVoice:'female', msPerChar:200, chunk:80 },
+};
+
+// ---------- settings storage ----------
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('rtm_'+k); return v===null ? d : JSON.parse(v); }catch{ return d; } },
+  set(k, v){ try{ localStorage.setItem('rtm_'+k, JSON.stringify(v)); }catch{} }
+};
+let lang = store.get('lang', 'en'); if (!LANGS[lang]) lang = 'en';
+const L = () => LANGS[lang];
+
+// 每次執行都會用到的模式資訊（依目前語言產生）
+function modeInfo(m, lk = lang){
+  const X = LANGS[lk];
+  if (m === 'tl') return { key:'tl', lang:lk, rec:null, from:'zh-TW', to:X.tr, cls:'tl', tag:'Typeless→'+X.short, speak:true };
+  return m === 'in'
+    ? { key:'in', lang:lk, rec:X.rec, from:X.tr, to:'zh-TW', cls:'in', tag:X.short+'→中', speak:false }
+    : { key:'out', lang:lk, rec:'zh-TW', from:'zh-TW', to:X.tr, cls:'out', tag:'中→'+X.short, speak:true };
+}
+
+const sizeEl=$('size'), onlyEl=$('onlyDst'), ttsEl=$('tts'), engEl=$('engine'), voiceEl=$('voice'), rateEl=$('rate');
+sizeEl.value = store.get('size', 24); onlyEl.checked = store.get('only', false);
+ttsEl.checked = true;                         // 每次開啟都預設勾選「朗讀翻譯」
+engEl.value = store.get('engine', 'auto'); rateEl.value = store.get('rate', 1);
+function applySettings(){
+  document.documentElement.style.setProperty('--tsize', sizeEl.value+'px');
+  $('sizeVal').textContent = sizeEl.value;
+  $('rateVal').textContent = (+rateEl.value).toFixed(2) + '×';
+  document.body.classList.toggle('only-dst', onlyEl.checked);
+  store.set('size', +sizeEl.value); store.set('only', onlyEl.checked);
+  store.set('engine', engEl.value); store.set('rate', +rateEl.value);
+}
+[sizeEl, onlyEl, engEl, rateEl].forEach(el => el.addEventListener('input', applySettings));
+applySettings();
+$('gear').onclick = () => { $('settings').classList.toggle('open'); $('gear').classList.toggle('active'); };
+
+// ---------- status ----------
+function status(text, state){
+  $('statusText').textContent = text;
+  $('statusText').classList.toggle('listen', Object.values(LANGS).some(x => x.listen === text));
+  $('dot').className = state || '';
+}
+function warn(msg){ const w=$('warn'); w.textContent = msg ? msg + '（點一下關閉）' : ''; w.style.display = msg ? 'block' : 'none'; }
+$('warn').onclick = () => warn('');
+
+if (!SR) {
+  warn(isIOS ? '⚠ 這支 iPhone 的瀏覽器不支援語音辨識。請用 Safari 開啟，並確認「設定 → 一般 → 鍵盤 → 啟用聽寫」已開啟。'
+             : '⚠ 這個瀏覽器不支援語音辨識。請用 Chrome（安卓）或 Safari（iPhone）開啟。');
+} else if (location.protocol === 'http:' && !/^(localhost|127\.)/.test(location.hostname)) {
+  warn('⚠ 需要用 https:// 網址開啟才能使用麥克風。');
+}
+
+// ---------- translation ----------
+const cache = new Map();
+const chromeTranslators = {};
+const chromeCode = c => c === 'zh-TW' ? 'zh-Hant' : c;
+async function viaGoogle(text, from, to){
+  const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&dt=t'
+    + '&sl=' + encodeURIComponent(from) + '&tl=' + encodeURIComponent(to) + '&q=' + encodeURIComponent(text);
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('google ' + r.status);
+  const j = await r.json();
+  const out = (j[0] || []).map(x => x && x[0] || '').join('');
+  if (!out) throw new Error('google empty');
+  return out;
+}
+async function viaChrome(text, from, to){
+  if (!('Translator' in self)) throw new Error('no Translator API');
+  const s = chromeCode(from), t = chromeCode(to), key = s + '>' + t;
+  if (!chromeTranslators[key]) {
+    const av = await Translator.availability({ sourceLanguage:s, targetLanguage:t });
+    if (av === 'unavailable') throw new Error('pair unavailable');
+    chromeTranslators[key] = Translator.create({ sourceLanguage:s, targetLanguage:t });
+  }
+  try { return await (await chromeTranslators[key]).translate(text); }
+  catch(e){ delete chromeTranslators[key]; throw e; }
+}
+async function viaMyMemory(text, from, to){
+  const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text.slice(0, 480))
+    + '&langpair=' + encodeURIComponent(from + '|' + to);
+  const r = await fetch(url);
+  const j = await r.json();
+  const out = j && j.responseData && j.responseData.translatedText;
+  if (!out || j.responseStatus >= 400) throw new Error('mymemory');
+  return out;
+}
+const ENGINES = { google:viaGoogle, chrome:viaChrome, mymemory:viaMyMemory };
+async function translate(text, from, to){
+  text = text.trim();
+  if (!text) return '';
+  const key = from + '|' + to + '|' + text;
+  if (cache.has(key)) return cache.get(key);
+  const order = engEl.value === 'auto' ? ['google', 'mymemory', 'chrome'] : [engEl.value, 'google', 'mymemory', 'chrome'];
+  let lastErr;
+  for (const name of [...new Set(order)]) {
+    try {
+      let out = await ENGINES[name](text, from, to);
+      if (to === 'en') out = out.replace(/\s*[’']\s*(s|t|re|ve|ll|d|m)\b/g, "'$1");  // Let’ s → Let's
+      cache.set(key, out);
+      if (cache.size > 500) cache.delete(cache.keys().next().value);
+      return out;
+    } catch(e){ lastErr = e; }
+  }
+  throw lastErr || new Error('translate failed');
+}
+
+// ---------- log ----------
+const logEl = $('log');
+const records = [];
+function nearBottom(){ return logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 120; }
+function hhmm(d){ return d.toTimeString().slice(0, 8); }
+function renderEmpty(){
+  const e = $('empty'); if (!e) return;
+  const X = L();
+  e.innerHTML = `上方可切換 <b>英文／日文／韓文</b><br>
+    按 <b>🎧 聽${X.name}</b>：對方說${X.name} → 顯示繁體中文<br>
+    按 <b>🎤 說中文</b>：你說中文 → 翻成${X.name}並朗讀<br>
+    按 <b>⌨ Typeless</b>：用 Typeless 說中文，修改後送出 → 翻成${X.name}並朗讀<br>
+    ⚙ 可調整語音、語速、字體`;
+}
+function addEntry(mi, srcText){
+  $('empty') && $('empty').remove();
+  const stick = nearBottom(), now = new Date();
+  const div = document.createElement('div');
+  div.className = 'entry ' + mi.cls;
+  const src = document.createElement('div'); src.className = 'src';
+  src.innerHTML = '<span class="tag"></span><span class="txt"></span><span class="time"></span>';
+  src.querySelector('.tag').textContent = mi.tag;
+  src.querySelector('.txt').textContent = srcText;
+  src.querySelector('.time').textContent = hhmm(now);
+  const dst = document.createElement('div'); dst.className = 'dst pending'; dst.textContent = '翻譯中…';
+  div.append(src, dst); logEl.append(div);
+  if (stick) logEl.scrollTop = logEl.scrollHeight;
+  const rec = { time:now, tag:mi.tag, src:srcText, dst:'' };
+  records.push(rec);
+  translate(srcText, mi.from, mi.to).then(out => {
+    rec.dst = out; dst.textContent = out; dst.classList.remove('pending');
+    if (stick) logEl.scrollTop = logEl.scrollHeight;
+    if (mi.speak && ttsEl.checked) speak(out, mi.lang);
+  }).catch(() => { dst.textContent = '（翻譯失敗，請檢查網路）'; });
+}
+
+// ---------- live (interim) ----------
+let liveTimer = null, liveReq = 0, lastLive = '';
+function showInterim(text){
+  $('liveSrc').textContent = text;
+  if (!text) { $('liveDst').textContent = ''; lastLive = ''; return; }
+  if (text === lastLive) return;
+  lastLive = text;
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(async () => {
+    const id = ++liveReq; if (!mode) return;
+    const mi = modeInfo(mode);
+    try {
+      const out = await translate(text, mi.from, mi.to);
+      if (id === liveReq && $('liveSrc').textContent) $('liveDst').textContent = out;
+    } catch {}
+  }, 450);
+}
+function clearLive(){ clearTimeout(liveTimer); liveReq++; lastLive=''; $('liveSrc').textContent=''; $('liveDst').textContent=''; }
+
+// ---------- buttons text ----------
+let mode = null, rec = null, gen = 0, running = false, paused = false, speaking = 0;
+function updateButtons(){
+  const X = L();
+  const listeningIn = running && mode === 'in' && !paused;
+  $('btnIn').classList.toggle('active', running && mode === 'in');
+  $('btnOut').classList.toggle('active', running && mode === 'out');
+  // 聽外語時，按鈕改顯示該語言的提示，讓對方知道可以開始說話
+  $('btnIn').innerHTML = listeningIn
+    ? '🎧 ' + X.prompt + '<small>請說話，我在聽</small>'
+    : '🎧 聽' + X.name + ' → 中文<small>' + ({en:'English',ja:'日本語',ko:'한국어'})[lang] + ' → 繁體中文</small>';
+  $('btnOut').innerHTML = '🎤 說中文 → ' + X.name + '<small>繁體中文 → ' + ({en:'English',ja:'日本語',ko:'한국어'})[lang] + '</small>';
+  $('btnTl').classList.toggle('active', mode === 'tl');
+  $('btnTl').innerHTML = '⌨ Typeless → ' + X.name;
+  $('tlBox').style.display = mode === 'tl' ? 'flex' : 'none';
+  const pb = $('btnPause'), active = running || mode === 'tl';
+  pb.disabled = !active;
+  pb.classList.toggle('active', active && paused);
+  pb.textContent = active && paused ? '▶ 繼續' : '⏸ 暫停';
+  document.querySelectorAll('.lang').forEach(b => b.classList.toggle('active', b.dataset.lang === lang));
+}
+
+// ---------- keep screen on while listening ----------
+let wakeLock = null;
+async function keepAwake(on){
+  try {
+    if (on && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && running) keepAwake(true); });
+
+// ---------- microphone hold (computer only; avoids sound-software popups) ----------
+let micStream = null;
+async function holdMic(){
+  if (isMobile || micStream) return;     // 手機不佔用麥克風，避免影響朗讀音量
+  try { micStream = await navigator.mediaDevices.getUserMedia({ audio:true }); } catch {}
+}
+function releaseMic(){ if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; } }
+
+// ---------- speech recognition ----------
+function statusListening(){ status(mode === 'in' ? L().listen : '正在聽你說中文…', 'on'); }
+function startRec(){
+  if (!SR || !mode) return;
+  const myGen = ++gen;
+  const mi = modeInfo(mode);
+  const r = new SR();
+  r.lang = mi.rec;
+  r.continuous = !isMobile;          // 手機用短句模式較穩定，結束後自動接續
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+  r.onstart = () => { if (myGen === gen) statusListening(); };
+  r.onresult = e => {
+    if (myGen !== gen) return;
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const res = e.results[i];
+      if (res.isFinal) {
+        const t = res[0].transcript.trim();
+        if (t) addEntry(mi, t);
+        clearLive();
+      } else interim += res[0].transcript;
+    }
+    if (interim) showInterim(interim.trim());
+  };
+  r.onerror = e => {
+    if (myGen !== gen) return;
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      running = false; updateButtons(); keepAwake(false);
+      status(isIOS ? '無法使用麥克風：請到「設定 → Safari → 麥克風」允許，並開啟「聽寫」。'
+                   : '無法使用麥克風：請在瀏覽器網址列允許麥克風權限，再按一次按鈕。', 'err');
+    } else if (e.error === 'network') {
+      status('語音辨識需要網路連線，正在重試…', 'err');
+    } else if (e.error === 'audio-capture') {
+      running = false; updateButtons(); keepAwake(false);
+      status('找不到麥克風，請檢查裝置設定。', 'err');
+    }
+  };
+  r.onend = () => {
+    if (myGen !== gen) return;
+    if (running && !paused && !speaking) setTimeout(() => {
+      if (myGen !== gen || !running || paused || speaking) return;
+      try { r.start(); } catch(e) { startRec(); }      // 沿用同一個辨識物件
+    }, 200);
+  };
+  rec = r;
+  try { r.start(); } catch(e){ setTimeout(() => { if (myGen === gen) startRec(); }, 500); }
+}
+function killRec(){
+  gen++;
+  if (rec) { try { rec.onend = null; rec.abort(); } catch{} rec = null; }
+}
+async function startMode(m){
+  unlockTTS();
+  if (!SR) return;
+  if (running && mode === m && !paused) { stopAll(); return; }   // 再按一次＝停止
+  killRec(); clearLive(); ttsStop();
+  mode = m; running = true; paused = false;
+  $('tlInput').blur();
+  updateButtons(); keepAwake(true);
+  await holdMic();
+  if (mode === m && running) startRec();
+}
+function startTypeless(){
+  unlockTTS();
+  if (mode === 'tl') { stopAll(); return; }
+  killRec(); clearLive(); ttsStop(); releaseMic(); keepAwake(true);
+  running = false; paused = false; mode = 'tl';
+  updateButtons();
+  setTimeout(() => $('tlInput').focus(), 50);
+  statusTl();
+}
+function statusTl(){ status('Typeless：用 Typeless 說中文，改好按「送出」', 'on'); }
+function stopAll(){
+  if (mode === 'tl') mode = null;
+  running = false; paused = false;
+  killRec(); clearLive(); releaseMic(); ttsStop(); keepAwake(false);
+  updateButtons();
+  status('已停止。', '');
+}
+function togglePause(){
+  unlockTTS();
+  if (!mode) { startMode('in'); return; }
+  if (mode !== 'tl' && !running) { startMode(mode); return; }
+  paused = !paused;
+  if (paused) { killRec(); clearLive(); ttsStop();
+    status(mode === 'tl' ? '已暫停：Typeless 文字不會送出（按「繼續」恢復）' : '已暫停（按「繼續」恢復）', ''); }
+  else if (mode === 'tl') statusTl();
+  else startRec();
+  updateButtons();
+}
+
+// ---------- voices ----------
+const MALE   = /\bmale\b|james|angelo|david|mark|guy|christopher|eric|roger|steffan|andrew|brian|davis|tony|jason|ryan|george|thomas|richard|william|aaron|arthur|daniel|fred|ichiro|keita|otoya|hattori|daichi|naoki|injoon|hyunsu|bongjin|gookmin/i;
+const FEMALE = /female|rosa|blessica|zira|aria|jenny|\bana\b|michelle|emma|\bava\b|sonia|libby|susan|hazel|samantha|catherine|natasha|clara|karen|moira|tessa|fiona|victoria|allison|haruka|ayumi|sayaka|nanami|aoi|mayu|shiori|kyoko|o-ren|heami|sunhi|yuna|sora|jimin|seoyeon/i;
+function langVoices(lk = lang){
+  if (!('speechSynthesis' in window)) return [];
+  return speechSynthesis.getVoices().filter(v => LANGS[lk].tts.test((v.lang || '').replace('_', '-')));
+}
+function rank(v, lk){ const pref = {en:/en-US/i, ja:/ja-JP/i, ko:/ko-KR/i}[lk];
+  return (/natural|online|premium|enhanced|neural/i.test(v.name) ? 0 : 2) + (pref.test(v.lang) ? 0 : 1); }
+function pickGender(vs, g, lk){
+  const want = g === 'male' ? MALE : FEMALE, avoid = g === 'male' ? FEMALE : MALE;
+  const hits = vs.filter(v => want.test(v.name) && !avoid.test(v.name)).sort((a, b) => rank(a, lk) - rank(b, lk));
+  return hits[0] || vs.slice().sort((a, b) => rank(a, lk) - rank(b, lk))[0] || null;
+}
+function phVoice(g){
+  const vs = langVoices('en').filter(v => /en-PH|philippines/i.test(v.lang + ' ' + v.name));
+  return vs.find(v => (g === 'male' ? /james/i : /rosa/i).test(v.name)) || null;
+}
+let phHintShown = false;
+function chooseVoice(lk = lang){
+  const vs = langVoices(lk);
+  const val = lk === lang ? voiceEl.value : store.get('voice_' + lk, LANGS[lk].defVoice);
+  if (val === 'ph-male' || val === 'ph-female') {
+    const g = val === 'ph-male' ? 'male' : 'female';
+    const v = phVoice(g);
+    if (v) return v;
+    if (!phHintShown) { phHintShown = true; warn('ℹ 這支手機沒有菲律賓腔語音（只有電腦版 Edge 才有），已自動改用一般英文' + (g === 'male' ? '男' : '女') + '聲。'); }
+    return pickGender(vs, g, lk);
+  }
+  if (val === 'female' || val === 'male') return pickGender(vs, val, lk);
+  return vs.find(v => v.name === val) || pickGender(vs, 'female', lk);
+}
+function populateVoices(){
+  const X = L();
+  const saved = store.get('voice_' + lang, X.defVoice);
+  voiceEl.innerHTML = '';
+  for (const [v, t] of X.specials) { const o = document.createElement('option'); o.value = v; o.textContent = t; voiceEl.append(o); }
+  const vs = langVoices().sort((a, b) => rank(a, lang) - rank(b, lang) || a.name.localeCompare(b.name));
+  for (const v of vs) {
+    const o = document.createElement('option'); o.value = v.name;
+    const g = MALE.test(v.name) && !FEMALE.test(v.name) ? '［男］' : FEMALE.test(v.name) ? '［女］' : '';
+    o.textContent = (/en-PH/i.test(v.lang) ? '［菲律賓］' : '') + g + v.name.replace(/^Microsoft\s+/, '') + '（' + v.lang + '）';
+    voiceEl.append(o);
+  }
+  voiceEl.value = [...voiceEl.options].some(o => o.value === saved) ? saved : X.defVoice;
+}
+voiceEl.addEventListener('change', () => { store.set('voice_' + lang, voiceEl.value); phHintShown = false; });
+if ('speechSynthesis' in window) { populateVoices(); speechSynthesis.onvoiceschanged = populateVoices; }
+
+// ---------- text to speech (robust queue) ----------
+const ttsQueue = [];
+let ttsBusy = false, ttsCurrent = null, ttsWatch = null, ttsKeep = null, ttsUnlocked = false;
+function unlockTTS(){            // iPhone 需要在按鈕點擊時先啟動一次語音
+  if (ttsUnlocked || !('speechSynthesis' in window)) return;
+  ttsUnlocked = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {}
+}
+function splitForTTS(text, lk){
+  const max = LANGS[lk].chunk;
+  const parts = text.replace(/\s+/g, ' ').trim().match(/[^.!?;:。！？；]+[.!?;:。！？；]*\s*/g) || [text];
+  const out = []; let buf = '';
+  for (const p of parts) {
+    if ((buf + p).length > max && buf) { out.push(buf.trim()); buf = ''; }
+    if (p.length > max) {
+      for (const q of p.split(/(?<=[,、，])\s*/)) {
+        if ((buf + q).length > max && buf) { out.push(buf.trim()); buf = ''; }
+        buf += (buf && lk === 'en' ? ' ' : '') + q;
+      }
+    } else buf += p;
+  }
+  if (buf.trim()) out.push(buf.trim());
+  return out;
+}
+function localFallbackVoice(lk){
+  const vs = langVoices(lk), local = vs.filter(v => v.localService);
+  const val = lk === lang ? voiceEl.value : 'female';
+  const g = /(^|-)male$/.test(val) ? 'male' : 'female';
+  return pickGender(local.length ? local : vs, g, lk);
+}
+function ttsStop(){
+  ttsQueue.length = 0;
+  clearTimeout(ttsWatch); clearInterval(ttsKeep);
+  ttsBusy = false; ttsCurrent = null; speaking = 0;
+  try { speechSynthesis.cancel(); } catch{}
+}
+function speak(text, lk = lang){
+  if (!('speechSynthesis' in window) || !text) return;
+  for (const t of splitForTTS(text, lk)) ttsQueue.push({ text:t, lk, tries:0 });
+  speaking = 1;
+  killRec();                       // 朗讀時暫停收音，避免把喇叭聲音當成輸入
+  pumpTTS();
+}
+function ttsIdle(){
+  speaking = 0;
+  if (running && !paused) startRec();
+  else if (mode === 'tl' && !paused) statusTl();
+  else if (!running) status('朗讀完畢。', '');
+}
+function pumpTTS(){
+  if (ttsBusy) return;
+  const item = ttsQueue.shift();
+  if (!item) { ttsIdle(); return; }
+  ttsBusy = true;
+  const synth = window.speechSynthesis;
+  try { if (synth.speaking || synth.pending) synth.cancel(); synth.resume(); } catch{}
+  const u = new SpeechSynthesisUtterance(item.text);
+  const v = item.tries >= 2 ? localFallbackVoice(item.lk) : chooseVoice(item.lk);
+  u.lang = v ? v.lang : LANGS[item.lk].rec; if (v) u.voice = v;
+  u.rate = +rateEl.value; u.volume = 1;
+  ttsCurrent = u;                  // 保留參照，避免被回收後卡住
+  let started = false, done = false;
+  const finish = (retry) => {
+    if (done) return; done = true;
+    clearTimeout(ttsWatch); clearInterval(ttsKeep);
+    ttsBusy = false; ttsCurrent = null;
+    if (retry && item.tries < 2) { item.tries++; ttsQueue.unshift(item); }
+    setTimeout(pumpTTS, 80);
+  };
+  u.onstart = () => {
+    started = true;
+    status('🔊 朗讀中…' + (item.tries >= 2 ? '（備用語音）' : ''), 'on');
+    clearTimeout(ttsWatch);
+    ttsWatch = setTimeout(() => { try { synth.cancel(); } catch{} finish(false); },
+      (item.text.length * LANGS[item.lk].msPerChar) / (+rateEl.value || 1) + 6000);
+    if (v && /google/i.test(v.name) && !isMobile) ttsKeep = setInterval(() => { try { synth.pause(); synth.resume(); } catch{} }, 10000);
+  };
+  u.onend = () => finish(false);
+  u.onerror = (e) => {
+    if (e.error === 'interrupted' || e.error === 'canceled') { finish(false); return; }
+    status('⚠ 朗讀失敗（' + e.error + '），' + (item.tries < 2 ? '重試中…' : '已略過這一句'), 'err');
+    finish(true);
+  };
+  ttsWatch = setTimeout(() => {
+    if (started) return;
+    try { synth.cancel(); } catch{}
+    status('⚠ 語音沒有回應，' + (item.tries < 2 ? '重試中…' : '已略過這一句'), 'err');
+    finish(true);
+  }, 4000);
+  status('🔊 準備朗讀…', 'on');
+  setTimeout(() => { try { synth.speak(u); } catch(err) { finish(true); } }, 120);
+}
+$('testVoice').onclick = () => { unlockTTS(); ttsStop(); speak(L().test, lang); };
+
+// ---------- language switch ----------
+function setLang(lk){
+  if (!LANGS[lk] || lk === lang) return;
+  const wasRunning = running, m = mode;
+  if (running) { killRec(); clearLive(); ttsStop(); }
+  lang = lk; store.set('lang', lk); phHintShown = false;
+  populateVoices(); updateButtons(); renderEmpty();
+  if (wasRunning && !paused) startRec();
+  else if (mode === 'tl') statusTl();
+  else if (!running) status('已切換為「' + L().name + '」。', '');
+}
+document.querySelectorAll('.lang').forEach(b => b.onclick = () => setLang(b.dataset.lang));
+
+// ---------- export / clear ----------
+$('exportBtn').onclick = () => {
+  if (!records.length) { status('目前沒有紀錄可以匯出。', ''); return; }
+  const lines = records.map(r => `[${hhmm(r.time)}] ${r.tag}\n${r.src}\n${r.dst}\n`);
+  const blob = new Blob(['﻿' + lines.join('\n')], { type:'text/plain;charset=utf-8' });
+  const a = document.createElement('a'), d = new Date(), p = n => String(n).padStart(2, '0');
+  a.href = URL.createObjectURL(blob);
+  a.download = `翻譯紀錄_${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.txt`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+let clearArmed = 0;
+$('clearBtn').onclick = () => {
+  if (records.length && Date.now() - clearArmed > 3000) { clearArmed = Date.now(); status('再按一次「清除紀錄」確認清空。', ''); return; }
+  records.length = 0; logEl.innerHTML = '<div id="empty"></div>'; renderEmpty();
+};
+
+// ---------- buttons & keys ----------
+$('btnIn').onclick = () => startMode('in');
+$('btnOut').onclick = () => startMode('out');
+$('btnPause').onclick = () => togglePause();
+$('btnTl').onclick = () => startTypeless();
+// ---------- Typeless input：不自動送出，按「送出」或 Enter 才翻譯朗讀 ----------
+const tlInput = $('tlInput');
+let composing = false;
+function sendTypeless(){
+  unlockTTS();
+  const t = tlInput.value.trim();
+  if (!t) { status('輸入框是空的，請先用 Typeless 說中文。', ''); return; }
+  if (paused) { status('目前已暫停，請先按「繼續」。', ''); return; }
+  tlInput.value = '';
+  addEntry(modeInfo('tl'), t);
+}
+tlInput.addEventListener('compositionstart', () => { composing = true; });
+tlInput.addEventListener('compositionend', () => { composing = false; });
+tlInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing) { e.preventDefault(); sendTypeless(); }
+});
+$('tlSend').onclick = sendTypeless;
+$('tlClear').onclick = () => { tlInput.value = ''; tlInput.focus(); };
+document.addEventListener('keydown', e => {
+  const tag = e.target.tagName;
+  if (tag === 'TEXTAREA') { if (e.key === 'Escape') { e.target.blur(); stopAll(); } return; }
+  if (tag === 'SELECT' || (tag === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'e') { e.preventDefault(); startMode('in'); }
+  else if (k === 'c') { e.preventDefault(); startMode('out'); }
+  else if (k === 't') { e.preventDefault(); startTypeless(); }
+  else if (k === ' ') { e.preventDefault(); togglePause(); }
+  else if (k === 'escape') stopAll();
+});
+
+updateButtons(); renderEmpty();
+
+// ---------- offline app shell ----------
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+})();
+</script>
+</body>
+</html>
